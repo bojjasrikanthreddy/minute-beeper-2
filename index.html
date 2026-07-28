@@ -1,54 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Minute Beeper</title>
+
+<style>
+body {
+    margin:0;
+    background:#111;
+    color:white;
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+    height:100vh;
+    display:flex;
+    flex-direction:column;
+    justify-content:center;
+    align-items:center;
+    text-align:center;
+}
+
+h1 { font-size:30px; }
+
+#clock {
+    font-size:75px;
+    font-weight:bold;
+    letter-spacing:3px;
+    font-variant-numeric:tabular-nums;
+}
+
+#status {
+    margin-top:25px;
+    font-size:24px;
+    color:#66ff66;
+}
+
+button {
+    margin-top:35px;
+    padding:15px 35px;
+    font-size:22px;
+    border-radius:12px;
+    border:none;
+    background:#0A84FF;
+    color:white;
+    cursor:pointer;
+}
+
+button:active {
+    background:#0066CC;
+}
+
+#warning {
+    margin-top: 15px;
+    font-size: 14px;
+    color: #ffcc00;
+    max-width: 80%;
+}
+</style>
+</head>
+
+<body>
+
+<h1>Minute Countdown - iphone</h1>
+
+<div id="clock">00:00:00</div>
+<div id="status">Tap Start to Enable Audio</div>
+
+<button id="startBtn" onclick="initAndStart()">Start Beeper</button>
+
+<div id="warning">⚠️ iPhone users: Make sure your physical Ring/Silent switch is turned ON.</div>
+
+<!-- Silent HTML5 Audio Element to force iOS media session unlock -->
+<audio id="silentAudio" loop playsinline preload="auto" src="data:audio/wav;base64,UklGRigAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQQAAAAAAA=="></audio>
+
 <script>
 let audioContext = null;
 let running = false;
 let lastBeepSecond = -1;
 
-// Play a short silent sound to permanently unlock audio on iOS
-function unlockAudioOnIOS() {
-    if (!audioContext) return;
+function unlockAudioIOS() {
+    // 1. Play & immediately pause silent HTML5 audio
+    const silentAudio = document.getElementById("silentAudio");
+    if (silentAudio) {
+        silentAudio.play().then(() => {
+            silentAudio.pause();
+        }).catch(err => console.log("Silent audio unlock blocked:", err));
+    }
 
-    // Create a 1-frame silent buffer
-    let buffer = audioContext.createBuffer(1, 1, 22050);
-    let source = audioContext.createBufferSource();
-    source.buffer = buffer;
-    source.connect(audioContext.destination);
-    source.start(0);
+    // 2. Initialize Web Audio Context inside user gesture handler
+    if (!audioContext) {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        audioContext = new AudioCtx();
+    }
 
     if (audioContext.state === 'suspended') {
         audioContext.resume();
     }
+
+    // 3. Play a 0.01s silent buffer tone to force driver wake-up
+    try {
+        let buffer = audioContext.createBuffer(1, 1, 22050);
+        let source = audioContext.createBufferSource();
+        source.buffer = buffer;
+        source.connect(audioContext.destination);
+        source.start(0);
+    } catch(e) {
+        console.log("Buffer unlock error:", e);
+    }
 }
 
-// Create beep sound
 function beep(frequency, duration, volume) {
     if (!audioContext) return;
 
-    // Ensure context is running if iOS suspended it during idle time
     if (audioContext.state === 'suspended') {
         audioContext.resume();
     }
 
-    let oscillator = audioContext.createOscillator();
-    let gain = audioContext.createGain();
+    try {
+        let oscillator = audioContext.createOscillator();
+        let gain = audioContext.createGain();
 
-    oscillator.type = "sine";
-    oscillator.frequency.setValueAtTime(frequency, audioContext.currentTime);
+        oscillator.type = "sine";
+        oscillator.frequency.setValueAtTime(frequency, audioContext.currentTime);
 
-    // Smooth volume ramp prevents audio clipping on mobile speakers
-    gain.gain.setValueAtTime(volume, audioContext.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.0001, audioContext.currentTime + duration);
+        // Exponential ramp prevents speaker popping on iOS devices
+        gain.gain.setValueAtTime(volume, audioContext.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.0001, audioContext.currentTime + duration);
 
-    oscillator.connect(gain);
-    gain.connect(audioContext.destination);
+        oscillator.connect(gain);
+        gain.connect(audioContext.destination);
 
-    oscillator.start(audioContext.currentTime);
-    oscillator.stop(audioContext.currentTime + duration);
+        oscillator.start(audioContext.currentTime);
+        oscillator.stop(audioContext.currentTime + duration);
+    } catch (e) {
+        console.error("Beep trigger error:", e);
+    }
 }
 
-// Update clock and check seconds
 function updateClock() {
     let now = new Date();
-
     let h = String(now.getHours()).padStart(2, "0");
     let m = String(now.getMinutes()).padStart(2, "0");
     let s = String(now.getSeconds()).padStart(2, "0");
@@ -59,15 +149,12 @@ function updateClock() {
 
     let sec = now.getSeconds();
 
-    // Beep at 56, 57, 58, 59 and 00
     if ((sec >= 56 || sec === 0) && sec !== lastBeepSecond) {
         if (sec >= 56 && sec <= 59) {
-            // Short attention beep
             beep(1000, 0.18, 0.35);
         }
 
         if (sec === 0) {
-            // Long minute-change beep
             beep(1000, 0.60, 0.45);
         }
 
@@ -80,28 +167,22 @@ function updateClock() {
         }
     }
 
-    // Reset for next minute
     if (sec >= 1 && sec <= 55) {
         lastBeepSecond = -1;
         document.getElementById("status").innerHTML = "Waiting for :56";
     }
 }
 
-function start() {
-    // Standard AudioContext initialization
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    
-    if (!audioContext) {
-        audioContext = new AudioCtx();
-    }
-
-    // iOS Audio unlock sequence
-    unlockAudioOnIOS();
-
+function initAndStart() {
+    unlockAudioIOS();
     running = true;
     document.getElementById("status").innerHTML = "Waiting for :56";
+    document.getElementById("startBtn").innerText = "Audio Active";
 }
 
 setInterval(updateClock, 50);
 updateClock();
 </script>
+
+</body>
+</html>
