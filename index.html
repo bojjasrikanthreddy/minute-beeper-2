@@ -1,211 +1,107 @@
-<!DOCTYPE html>
-<html lang="en">
-
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-
-<title>Minute Beeper</title>
-
-<style>
-
-body {
-    margin:0;
-    background:#111;
-    color:white;
-    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
-    height:100vh;
-    display:flex;
-    flex-direction:column;
-    justify-content:center;
-    align-items:center;
-    text-align:center;
-}
-
-h1 {
-    font-size:30px;
-}
-
-#clock {
-    font-size:75px;
-    font-weight:bold;
-    letter-spacing:3px;
-    font-variant-numeric:tabular-nums;
-}
-
-#status {
-    margin-top:25px;
-    font-size:24px;
-    color:#66ff66;
-}
-
-button {
-    margin-top:35px;
-    padding:15px 35px;
-    font-size:22px;
-    border-radius:12px;
-    border:none;
-    background:#0A84FF;
-    color:white;
-}
-
-</style>
-
-</head>
-
-
-<body>
-
-<h1>Minute Countdown</h1>
-
-<div id="clock">00:00:00</div>
-
-<div id="status">Press Start</div>
-
-<button onclick="start()">Start</button>
-
-
 <script>
-
-let audioContext;
+let audioContext = null;
 let running = false;
 let lastBeepSecond = -1;
 
+// Play a short silent sound to permanently unlock audio on iOS
+function unlockAudioOnIOS() {
+    if (!audioContext) return;
+
+    // Create a 1-frame silent buffer
+    let buffer = audioContext.createBuffer(1, 1, 22050);
+    let source = audioContext.createBufferSource();
+    source.buffer = buffer;
+    source.connect(audioContext.destination);
+    source.start(0);
+
+    if (audioContext.state === 'suspended') {
+        audioContext.resume();
+    }
+}
 
 // Create beep sound
 function beep(frequency, duration, volume) {
+    if (!audioContext) return;
+
+    // Ensure context is running if iOS suspended it during idle time
+    if (audioContext.state === 'suspended') {
+        audioContext.resume();
+    }
 
     let oscillator = audioContext.createOscillator();
     let gain = audioContext.createGain();
 
     oscillator.type = "sine";
-    oscillator.frequency.value = frequency;
+    oscillator.frequency.setValueAtTime(frequency, audioContext.currentTime);
 
-    gain.gain.value = volume;
+    // Smooth volume ramp prevents audio clipping on mobile speakers
+    gain.gain.setValueAtTime(volume, audioContext.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.0001, audioContext.currentTime + duration);
 
     oscillator.connect(gain);
     gain.connect(audioContext.destination);
 
-    oscillator.start();
-
-    oscillator.stop(
-        audioContext.currentTime + duration
-    );
+    oscillator.start(audioContext.currentTime);
+    oscillator.stop(audioContext.currentTime + duration);
 }
-
-
 
 // Update clock and check seconds
 function updateClock() {
-
     let now = new Date();
 
-    let h = String(now.getHours()).padStart(2,"0");
-    let m = String(now.getMinutes()).padStart(2,"0");
-    let s = String(now.getSeconds()).padStart(2,"0");
+    let h = String(now.getHours()).padStart(2, "0");
+    let m = String(now.getMinutes()).padStart(2, "0");
+    let s = String(now.getSeconds()).padStart(2, "0");
 
-    document.getElementById("clock").innerHTML =
-        h + ":" + m + ":" + s;
-
+    document.getElementById("clock").innerHTML = h + ":" + m + ":" + s;
 
     if (!running) return;
 
-
     let sec = now.getSeconds();
 
-
-
-    // Beep at 56,57,58,59 and 00
-    if ((sec >= 56 || sec === 0) &&
-        sec !== lastBeepSecond) {
-
-
+    // Beep at 56, 57, 58, 59 and 00
+    if ((sec >= 56 || sec === 0) && sec !== lastBeepSecond) {
         if (sec >= 56 && sec <= 59) {
-
             // Short attention beep
-            beep(
-                1000,
-                0.18,
-                0.35
-            );
-
+            beep(1000, 0.18, 0.35);
         }
-
 
         if (sec === 0) {
-
             // Long minute-change beep
-            beep(
-                1000,
-                0.60,
-                0.45
-            );
-
+            beep(1000, 0.60, 0.45);
         }
-
 
         lastBeepSecond = sec;
 
-
         if (sec === 0) {
-            document.getElementById("status").innerHTML =
-                "🔔 New Minute";
+            document.getElementById("status").innerHTML = "🔔 New Minute";
+        } else {
+            document.getElementById("status").innerHTML = "🔔 Countdown";
         }
-        else {
-            document.getElementById("status").innerHTML =
-                "🔔 Countdown";
-        }
-
     }
-
-
 
     // Reset for next minute
-
     if (sec >= 1 && sec <= 55) {
-
         lastBeepSecond = -1;
-
-        document.getElementById("status").innerHTML =
-            "Waiting for :56";
+        document.getElementById("status").innerHTML = "Waiting for :56";
     }
-
 }
-
-
-
 
 function start() {
+    // Standard AudioContext initialization
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    
+    if (!audioContext) {
+        audioContext = new AudioCtx();
+    }
 
-    if (running) return;
-
-
-    audioContext =
-        new (window.AudioContext ||
-        window.webkitAudioContext)();
-
-
-    audioContext.resume();
-
+    // iOS Audio unlock sequence
+    unlockAudioOnIOS();
 
     running = true;
-
-
-    document.getElementById("status").innerHTML =
-        "Waiting for :56";
-
+    document.getElementById("status").innerHTML = "Waiting for :56";
 }
 
-
-
-setInterval(updateClock,50);
-
+setInterval(updateClock, 50);
 updateClock();
-
-
 </script>
-
-
-</body>
-
-</html>
